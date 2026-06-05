@@ -12,6 +12,10 @@
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
 
+    <!-- Intégration de Firebase (Version Compat pour navigateur) -->
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
+
     <style>
         @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
         
@@ -69,7 +73,6 @@
             font-size: 16px;
         }
 
-        /* Checkbox verte universelle et très gratifiante */
         .done-checkbox:checked { 
             background-color: #22c55e !important; 
             border-color: #22c55e !important; 
@@ -142,7 +145,33 @@
     </div>
 
     <script>
-        // --- 1. DONNÉES DU PROGRAMME ---
+        // --- CONFIGURATION FIREBASE ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyDNezN4NVNdJe9gDgyCTGqzbLEHqaqzXYM",
+            authDomain: "workout-efe6d.firebaseapp.com",
+            projectId: "workout-efe6d",
+            storageBucket: "workout-efe6d.firebasestorage.app",
+            messagingSenderId: "653558224828",
+            appId: "1:653558224828:web:f86333b883ec73198a7db9"
+        };
+
+        // Initialisation de Firebase avec gestion des erreurs hors-ligne
+        let db = null;
+        try {
+            firebase.initializeApp(firebaseConfig);
+            db = firebase.database();
+        } catch (error) {
+            console.warn("Firebase n'a pas pu s'initialiser. Mode hors-ligne activé.", error);
+        }
+
+        // Gestion de l'identifiant unique d'utilisateur
+        let userId = localStorage.getItem('workout_userid');
+        if (!userId) {
+            userId = 'user_' + Math.random().toString(36).substring(2, 11);
+            localStorage.setItem('workout_userid', userId);
+        }
+
+        // --- DONNÉES DU PROGRAMME PAR DÉFAUT ---
         const defaultProgram = {
             'A': {
                 id: 'A', theme: 'red', title: 'JOUR A — SUPERSETS (Horizontal / Vertical)',
@@ -224,12 +253,13 @@
             }
         };
 
-        // --- 2. GESTION DES DONNÉES ---
         let currentDay = 'A';
         let programData = {};
         let workoutHistory = [];
 
+        // --- GESTION ET SYNCHRONISATION DES DONNÉES ---
         function loadData() {
+            // Étape 1 : Chargement local immédiat
             const saved = localStorage.getItem('workoutPPL');
             if (saved) {
                 programData = JSON.parse(saved);
@@ -237,19 +267,50 @@
                 programData = JSON.parse(JSON.stringify(defaultProgram));
             }
             
-            // Charger l'historique
             const savedHistory = localStorage.getItem('workoutHistory');
             if (savedHistory) {
                 workoutHistory = JSON.parse(savedHistory);
             }
+
+            renderDay(currentDay);
+
+            // Étape 2 : Chargement depuis Firebase pour synchroniser les données les plus récentes
+            if (db) {
+                db.ref('users/' + userId).once('value').then((snapshot) => {
+                    const cloudData = snapshot.val();
+                    if (cloudData) {
+                        if (cloudData.programData) programData = cloudData.programData;
+                        if (cloudData.workoutHistory) workoutHistory = cloudData.workoutHistory;
+                        
+                        // Sauvegarde de secours en local
+                        localStorage.setItem('workoutPPL', JSON.stringify(programData));
+                        localStorage.setItem('workoutHistory', JSON.stringify(workoutHistory));
+                        
+                        renderDay(currentDay);
+                    }
+                }).catch((error) => {
+                    console.log("Données chargées en local. Erreur de liaison cloud : ", error);
+                });
+            }
         }
 
         function saveData() {
+            // Sauvegarde locale
             localStorage.setItem('workoutPPL', JSON.stringify(programData));
             localStorage.setItem('workoutHistory', JSON.stringify(workoutHistory));
+            
+            // Sauvegarde distante
+            if (db) {
+                db.ref('users/' + userId).set({
+                    programData: programData,
+                    workoutHistory: workoutHistory
+                }).catch((error) => {
+                    console.error("Échec de la synchronisation cloud :", error);
+                });
+            }
         }
 
-        // --- 3. FONCTION DE TÉLÉCHARGEMENT ---
+        // --- FONCTION DE TÉLÉCHARGEMENT ---
         function downloadHTML() {
             const htmlContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
             const blob = new Blob([htmlContent], { type: 'text/html' });
@@ -263,7 +324,7 @@
             URL.revokeObjectURL(url);
         }
 
-        // --- 4. RENDU DE L'INTERFACE ---
+        // --- RENDU DE L'INTERFACE ---
         function getThemeColors(theme) {
             if (theme === 'red') return { bg: 'bg-red-500', text: 'text-red-500', border: 'border-red-500/30', glow: 'shadow-[0_0_15px_rgba(239,68,68,0.5)]' };
             if (theme === 'blue') return { bg: 'bg-blue-500', text: 'text-blue-500', border: 'border-blue-500/30', glow: 'shadow-[0_0_15px_rgba(59,130,246,0.5)]' };
@@ -274,21 +335,18 @@
         function renderDay(dayKey) {
             currentDay = dayKey;
             const day = programData[dayKey];
+            if (!day) return;
             const colors = getThemeColors(day.theme);
             const container = document.getElementById('workout-container');
             
-            // Afficher le bouton de reset s'il était masqué (par la vue historique)
             const resetBtn = document.querySelector('.fixed.bottom-6.right-6');
             if(resetBtn) resetBtn.style.display = 'block';
 
-            // Mise à jour des classes globales pour les checkboxes
             document.body.className = `pb-24 theme-${day.theme}`;
 
-            // Mise à jour de la progress bar (ajout de l'effet glow)
             const progressBar = document.getElementById('progress-bar');
             progressBar.className = `h-full rounded-full transition-all duration-500 ease-out ${colors.bg} ${colors.glow}`;
 
-            // Mise à jour des tabs
             document.querySelectorAll('.tab-btn').forEach(btn => {
                 btn.className = `flex-1 py-2 rounded-lg text-sm font-semibold transition-all duration-200 tab-btn text-slate-400`;
                 if (btn.dataset.day === dayKey) {
@@ -296,7 +354,6 @@
                 }
             });
 
-            // Construction du HTML
             let html = `
                 <div class="mb-6">
                     <h2 class="text-xl font-bold ${colors.text} tracking-wide">${day.title}</h2>
@@ -366,7 +423,7 @@
             updateProgress();
         }
 
-        // --- 5. LOGIQUE D'INTERACTION ---
+        // --- LOGIQUE D'INTERACTION ---
         function switchDay(day) {
             renderDay(day);
         }
@@ -377,7 +434,7 @@
         }
 
         function addExercise(dayKey, bIndex) {
-            const newId = 'ex_' + Date.now(); // ID unique basé sur le timestamp
+            const newId = 'ex_' + Date.now();
             programData[dayKey].blocks[bIndex].exercises.push({
                 id: newId,
                 name: '',
@@ -388,7 +445,6 @@
             saveData();
             renderDay(dayKey);
             
-            // Auto-focus sur le nom du nouvel exercice
             setTimeout(() => {
                 const inputs = document.querySelectorAll(`#row-${newId} input[type="text"]`);
                 if(inputs.length > 0) inputs[0].focus();
@@ -410,7 +466,6 @@
             const row = document.getElementById(`row-${ex.id}`);
             if (isChecked) {
                 row.classList.add('is-done');
-                // Effet visuel dopaminergique (contraction et surbrillance douce)
                 row.style.transform = "scale(0.96)";
                 row.style.backgroundColor = "rgba(255,255,255,0.05)";
                 setTimeout(() => {
@@ -427,6 +482,7 @@
 
         function updateProgress() {
             const day = programData[currentDay];
+            if (!day) return;
             let total = 0;
             let done = 0;
 
@@ -439,10 +495,11 @@
 
             const percentage = total === 0 ? 0 : Math.round((done / total) * 100);
             
-            document.getElementById('progress-bar').style.width = percentage + '%';
-            document.getElementById('progress-text').innerText = percentage + '%';
+            const bar = document.getElementById('progress-bar');
+            const txt = document.getElementById('progress-text');
+            if(bar) bar.style.width = percentage + '%';
+            if(txt) txt.innerText = percentage + '%';
 
-            // Gestion du bouton Valider la séance (Affichage à 100%)
             const container = document.getElementById('workout-container');
             let finishBtn = document.getElementById('finish-workout-btn');
 
@@ -488,11 +545,9 @@
             fire(0.1, { spread: 120, startVelocity: 45 });
         }
 
-        // --- 6. NOUVELLES FONCTIONS HISTORIQUE ---
         function finishWorkout() {
             const day = programData[currentDay];
             
-            // Créer l'entrée d'historique
             const entry = {
                 id: Date.now(),
                 date: new Date().toISOString(),
@@ -501,32 +556,77 @@
                 theme: day.theme
             };
             
-            workoutHistory.unshift(entry); // Ajouter au début pour l'avoir en haut
+            workoutHistory.unshift(entry);
             
-            // Réinitialiser les cases à cocher de la séance
             day.blocks.forEach(b => {
                 b.exercises.forEach(ex => ex.done = false);
             });
             
             saveData();
             
-            // Double dose de dopamine !
             triggerConfetti();
             setTimeout(triggerConfetti, 500);
             
-            // Rediriger vers l'historique après un court délai
             setTimeout(() => {
                 showHistory();
             }, 1200);
         }
 
+        // --- FONCTIONS DE SYNCHRONISATIONS MULTI-APPAREILS ---
+        function copySyncKey() {
+            const keyInput = document.getElementById('sync-key-input');
+            if (keyInput) {
+                keyInput.select();
+                keyInput.setSelectionRange(0, 99999);
+                navigator.clipboard.writeText(keyInput.value).then(() => {
+                    alert("Clé copiée avec succès !");
+                }).catch(() => {
+                    alert("Erreur lors de la copie.");
+                });
+            }
+        }
+
+        function importSyncKey() {
+            const newKey = document.getElementById('import-key-input').value.trim();
+            if (!newKey) {
+                alert("Veuillez saisir une clé valide.");
+                return;
+            }
+
+            if (confirm("Attention : importer cette clé écrasera vos séances locales pour se lier à ce nouveau compte. Confirmer ?")) {
+                if (db) {
+                    db.ref('users/' + newKey).once('value').then((snapshot) => {
+                        const cloudData = snapshot.val();
+                        if (cloudData) {
+                            userId = newKey;
+                            localStorage.setItem('workout_userid', userId);
+                            
+                            if (cloudData.programData) programData = cloudData.programData;
+                            if (cloudData.workoutHistory) workoutHistory = cloudData.workoutHistory;
+                            
+                            localStorage.setItem('workoutPPL', JSON.stringify(programData));
+                            localStorage.setItem('workoutHistory', JSON.stringify(workoutHistory));
+                            
+                            alert("Synchronisation réussie ! Vos données ont été importées.");
+                            showHistory();
+                        } else {
+                            alert("Clé introuvable dans la base de données.");
+                        }
+                    }).catch((error) => {
+                        alert("Erreur lors de l'accès au serveur : " + error.message);
+                    });
+                } else {
+                    alert("La base de données n'est pas disponible.");
+                }
+            }
+        }
+
+        // --- AFFICHAGE DE L'HISTORIQUE ET DES STATS ---
         function showHistory() {
-            // Désactiver visuellement les onglets du haut
             document.querySelectorAll('.tab-btn').forEach(btn => {
                 btn.className = 'flex-1 py-2 rounded-lg text-sm font-semibold transition-all duration-200 tab-btn text-slate-400';
             });
             
-            // Changer le style global pour la page Stats
             document.body.className = 'pb-24 theme-green';
             document.getElementById('progress-bar').className = 'h-full bg-green-500 rounded-full transition-all duration-500 ease-out shadow-[0_0_15px_rgba(34,197,94,0.5)]';
             document.getElementById('progress-bar').style.width = '100%';
@@ -545,6 +645,31 @@
                     </button>
                 </div>
                 
+                <!-- Section Synchronisation -->
+                <div class="glass-card rounded-2xl p-4 mb-6 border border-slate-700">
+                    <h4 class="font-bold text-slate-200 mb-2 flex items-center gap-2 text-sm">
+                        <i data-lucide="cloud" class="text-blue-400 w-4 h-4"></i> Synchronisation Cloud
+                    </h4>
+                    <p class="text-xs text-slate-400 mb-3">Utilisez cette clé unique pour synchroniser ou récupérer votre progression sur vos autres appareils (Mobile, PC, etc.) :</p>
+                    
+                    <div class="flex gap-2 mb-3">
+                        <input type="text" id="sync-key-input" class="bg-black/30 text-xs text-slate-300 p-2 rounded-lg border border-slate-700 flex-1 font-mono focus:outline-none" readonly value="${userId}">
+                        <button onclick="copySyncKey()" class="bg-slate-700 hover:bg-slate-600 px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1">
+                            <i data-lucide="copy" class="w-3.5 h-3.5"></i> Copier
+                        </button>
+                    </div>
+
+                    <div class="border-t border-slate-800 my-3 pt-3">
+                        <p class="text-xs text-slate-400 mb-2">Charger un profil existant depuis une autre clé :</p>
+                        <div class="flex gap-2">
+                            <input type="text" id="import-key-input" placeholder="Entrer une clé..." class="bg-black/30 text-xs text-slate-300 p-2 rounded-lg border border-slate-700 flex-1 font-mono focus:outline-none">
+                            <button onclick="importSyncKey()" class="bg-blue-600 hover:bg-blue-500 px-3 py-2 rounded-lg text-xs font-semibold text-white flex items-center gap-1">
+                                <i data-lucide="import" class="w-3.5 h-3.5"></i> Importer
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
                 <!-- Stats globales -->
                 <div class="grid grid-cols-2 gap-4 mb-8">
                     <div class="glass-card rounded-2xl p-4 flex flex-col items-center justify-center border-t-2 border-t-green-500 shadow-lg">
@@ -602,14 +727,12 @@
             container.innerHTML = html;
             lucide.createIcons();
             
-            // Masquer le bouton de reset flottant sur cette vue
             const resetBtn = document.querySelector('.fixed.bottom-6.right-6');
             if(resetBtn) resetBtn.style.display = 'none';
         }
 
         window.onload = () => {
             loadData();
-            renderDay('A');
         };
     </script>
 </body>
