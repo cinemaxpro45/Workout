@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="theme-color" content="#111827">
+    <title>Workout Tracker PPL</title>
+    
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap');
+        
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #0f172a;
+            color: #f8fafc;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        ::-webkit-scrollbar {
+            width: 0px;
+            background: transparent;
+        }
+
+        .glass-card {
+            background: rgba(30, 41, 59, 0.7);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.3);
+        }
+
+        .editable-input {
+            background: rgba(0,0,0,0.2);
+            border: 1px solid transparent;
+            transition: all 0.2s;
+        }
+        .editable-input:focus {
+            outline: none;
+            border-color: rgba(255, 255, 255, 0.3);
+            background: rgba(0,0,0,0.4);
+        }
+
+        .done-checkbox {
+            appearance: none;
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            border: 2px solid #64748b;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        
+        .done-checkbox:checked {
+            transform: scale(1.1);
+        }
+
+        .done-checkbox:checked::after {
+            content: "✓";
+            color: #0f172a;
+            font-weight: 800;
+            font-size: 16px;
+        }
+
+        /* Checkbox verte universelle et très gratifiante */
+        .done-checkbox:checked { 
+            background-color: #22c55e !important; 
+            border-color: #22c55e !important; 
+            box-shadow: 0 0 15px rgba(34, 197, 94, 0.6) !important; 
+        }
+
+        .exercise-row { 
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1); 
+            border-radius: 0.75rem;
+        }
+        .exercise-row:hover { background: rgba(255,255,255,0.02); }
+        .exercise-row.is-done { opacity: 0.55; background: rgba(0,0,0,0.2); }
+    </style>
+</head>
+<body class="pb-24 theme-red">
+
+    <!-- En-tête -->
+    <header class="sticky top-0 z-50 glass-card pt-12 pb-4 px-4 shadow-xl">
+        <div class="flex justify-between items-center mb-4">
+            <h1 class="text-3xl font-extrabold flex items-center gap-2">
+                <i data-lucide="flame" class="text-orange-500"></i> My Workout
+            </h1>
+            <div class="flex gap-2">
+                <!-- Bouton Historique -->
+                <button onclick="showHistory()" class="bg-slate-700 hover:bg-slate-600 p-2 rounded-lg transition-colors" title="Statistiques et Historique">
+                    <i data-lucide="bar-chart-2" class="text-green-400 w-5 h-5"></i>
+                </button>
+                <!-- Bouton de téléchargement intégré -->
+                <button onclick="downloadHTML()" class="bg-slate-700 hover:bg-slate-600 p-2 rounded-lg transition-colors" title="Télécharger l'application">
+                    <i data-lucide="download" class="text-white w-5 h-5"></i>
+                </button>
+            </div>
+        </div>
+        
+        <!-- Onglets -->
+        <div class="flex rounded-xl bg-slate-800 p-1" id="day-tabs">
+            <button onclick="switchDay('A')" class="flex-1 py-2 rounded-lg text-sm font-semibold transition-all duration-200 tab-btn active bg-red-500 shadow-lg text-white" data-day="A">
+                A • Push
+            </button>
+            <button onclick="switchDay('B')" class="flex-1 py-2 rounded-lg text-sm font-semibold transition-all duration-200 tab-btn text-slate-400" data-day="B">
+                B • Pull
+            </button>
+            <button onclick="switchDay('C')" class="flex-1 py-2 rounded-lg text-sm font-semibold transition-all duration-200 tab-btn text-slate-400" data-day="C">
+                C • Fun
+            </button>
+        </div>
+
+        <!-- Barre de progression -->
+        <div class="mt-5">
+            <div class="flex justify-between text-xs font-semibold mb-2 text-slate-400">
+                <span>Progression de la séance</span>
+                <span id="progress-text">0%</span>
+            </div>
+            <div class="h-2 w-full bg-slate-800 rounded-full overflow-hidden">
+                <div id="progress-bar" class="h-full bg-red-500 rounded-full transition-all duration-500 ease-out" style="width: 0%;"></div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Contenu Principal -->
+    <main class="px-4 pt-6" id="workout-container">
+        <!-- Généré par JavaScript -->
+    </main>
+
+    <!-- Bouton Flottant (Réinitialiser) -->
+    <div class="fixed bottom-6 right-6 z-50">
+        <button onclick="resetCurrentDay()" class="bg-slate-700 hover:bg-slate-600 text-white p-4 rounded-full shadow-lg transition-transform active:scale-95">
+            <i data-lucide="rotate-ccw"></i>
+        </button>
+    </div>
+
+    <script>
+        // --- 1. DONNÉES DU PROGRAMME ---
+        const defaultProgram = {
+            'A': {
+                id: 'A', theme: 'red', title: 'JOUR A — SUPERSETS (Horizontal / Vertical)',
+                blocks: [
+                    {
+                        type: 'Superset 1', rounds: '4 tours', rest: '90 sec',
+                        exercises: [
+                            { id: 'a1', name: 'Développé couché barre', reps: '8-10', weight: '65 kg', done: false },
+                            { id: 'a2', name: 'Tirage horizontal assis', reps: '10-12', weight: '65 kg', done: false }
+                        ]
+                    },
+                    {
+                        type: 'Superset 2', rounds: '3 tours', rest: '60-90 sec',
+                        exercises: [
+                            { id: 'a3', name: 'Tractions', reps: '6-8', weight: 'PDC', done: false },
+                            { id: 'a4', name: 'Élévations latérales', reps: '15', weight: '8 kg', done: false }
+                        ]
+                    },
+                    {
+                        type: 'Superset 3', rounds: '3 tours', rest: '60 sec',
+                        exercises: [
+                            { id: 'a5', name: 'Développé incliné haltères', reps: '10', weight: '22 kg', done: false },
+                            { id: 'a6', name: 'Curl barre', reps: '12', weight: '20 kg', done: false },
+                            { id: 'a7', name: 'Triceps corde', reps: '12', weight: '15 kg', done: false }
+                        ]
+                    }
+                ]
+            },
+            'B': {
+                id: 'B', theme: 'blue', title: 'JOUR B — VOLUME (HYPERTROPHIE)',
+                blocks: [
+                    {
+                        type: 'Exercices classiques', rounds: '', rest: '90 sec',
+                        exercises: [
+                            { id: 'b1', name: 'Dips lestés', reps: '4x8-12', weight: '+10 kg', done: false },
+                            { id: 'b2', name: 'Rowing T-Bar', reps: '4x10', weight: '55 kg', done: false },
+                            { id: 'b3', name: 'Développé machine', reps: '3x12', weight: '70 kg', done: false },
+                            { id: 'b4', name: 'Tirage vertical neutre', reps: '3x12', weight: '60 kg', done: false },
+                            { id: 'b5', name: 'Oiseau inversé', reps: '3x15-20', weight: '10 kg', done: false },
+                            { id: 'b6', name: 'Curl incliné', reps: '3x12', weight: '14 kg', done: false },
+                            { id: 'b7', name: 'Barre au front', reps: '3x10', weight: '20 kg', done: false }
+                        ]
+                    }
+                ]
+            },
+            'C': {
+                id: 'C', theme: 'purple', title: 'JOUR C — FUN / DYNAMIQUE',
+                blocks: [
+                    {
+                        type: 'Superset 1', rounds: '4 tours', rest: '90 sec',
+                        exercises: [
+                            { id: 'c1', name: 'Développé incliné haltères', reps: '10', weight: '25 kg', done: false },
+                            { id: 'c2', name: 'Tractions', reps: '8-10', weight: 'PDC', done: false }
+                        ]
+                    },
+                    {
+                        type: 'Superset 2', rounds: '3 tours', rest: '60 sec',
+                        exercises: [
+                            { id: 'c3', name: 'Écartés haltères', reps: '15', weight: '17.5 kg', done: false },
+                            { id: 'c4', name: 'Tirage horizontal', reps: '12', weight: '70 kg', done: false }
+                        ]
+                    },
+                    {
+                        type: 'Giant set épaules', rounds: '3 tours', rest: '60-90 sec',
+                        exercises: [
+                            { id: 'c5', name: 'Élévations latérales', reps: '15', weight: '8 kg', done: false },
+                            { id: 'c6', name: 'Élévations partielles', reps: '15', weight: '6 kg', done: false },
+                            { id: 'c7', name: 'Oiseau', reps: '10', weight: '10 kg', done: false }
+                        ]
+                    },
+                    {
+                        type: 'Finisher bras', rounds: '3 tours', rest: '60 sec',
+                        exercises: [
+                            { id: 'c8', name: 'Curl marteau', reps: '15', weight: '14 kg', done: false },
+                            { id: 'c9', name: 'Tirage corde triceps', reps: '15', weight: '17.5 kg', done: false }
+                        ]
+                    }
+                ]
+            }
+        };
+
+        // --- 2. GESTION DES DONNÉES ---
+        let currentDay = 'A';
+        let programData = {};
+        let workoutHistory = [];
+
+        function loadData() {
+            const saved = localStorage.getItem('workoutPPL');
+            if (saved) {
+                programData = JSON.parse(saved);
+            } else {
+                programData = JSON.parse(JSON.stringify(defaultProgram));
+            }
+            
+            // Charger l'historique
+            const savedHistory = localStorage.getItem('workoutHistory');
+            if (savedHistory) {
+                workoutHistory = JSON.parse(savedHistory);
+            }
+        }
+
+        function saveData() {
+            localStorage.setItem('workoutPPL', JSON.stringify(programData));
+            localStorage.setItem('workoutHistory', JSON.stringify(workoutHistory));
+        }
+
+        // --- 3. FONCTION DE TÉLÉCHARGEMENT ---
+        function downloadHTML() {
+            const htmlContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
+            const blob = new Blob([htmlContent], { type: 'text/html' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'Muscu_PPL.html';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        // --- 4. RENDU DE L'INTERFACE ---
+        function getThemeColors(theme) {
+            if (theme === 'red') return { bg: 'bg-red-500', text: 'text-red-500', border: 'border-red-500/30', glow: 'shadow-[0_0_15px_rgba(239,68,68,0.5)]' };
+            if (theme === 'blue') return { bg: 'bg-blue-500', text: 'text-blue-500', border: 'border-blue-500/30', glow: 'shadow-[0_0_15px_rgba(59,130,246,0.5)]' };
+            if (theme === 'purple') return { bg: 'bg-purple-500', text: 'text-purple-500', border: 'border-purple-500/30', glow: 'shadow-[0_0_15px_rgba(168,85,247,0.5)]' };
+            return { bg: 'bg-slate-500', text: 'text-slate-500', border: 'border-slate-500', glow: '' };
+        }
+
+        function renderDay(dayKey) {
+            currentDay = dayKey;
+            const day = programData[dayKey];
+            const colors = getThemeColors(day.theme);
+            const container = document.getElementById('workout-container');
+            
+            // Afficher le bouton de reset s'il était masqué (par la vue historique)
+            const resetBtn = document.querySelector('.fixed.bottom-6.right-6');
+            if(resetBtn) resetBtn.style.display = 'block';
+
+            // Mise à jour des classes globales pour les checkboxes
+            document.body.className = `pb-24 theme-${day.theme}`;
+
+            // Mise à jour de la progress bar (ajout de l'effet glow)
+            const progressBar = document.getElementById('progress-bar');
+            progressBar.className = `h-full rounded-full transition-all duration-500 ease-out ${colors.bg} ${colors.glow}`;
+
+            // Mise à jour des tabs
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.className = `flex-1 py-2 rounded-lg text-sm font-semibold transition-all duration-200 tab-btn text-slate-400`;
+                if (btn.dataset.day === dayKey) {
+                    btn.className = `flex-1 py-2 rounded-lg text-sm font-semibold transition-all duration-200 tab-btn active ${colors.bg} shadow-lg text-white`;
+                }
+            });
+
+            // Construction du HTML
+            let html = `
+                <div class="mb-6">
+                    <h2 class="text-xl font-bold ${colors.text} tracking-wide">${day.title}</h2>
+                </div>
+            `;
+
+            day.blocks.forEach((block, bIndex) => {
+                html += `
+                <div class="glass-card rounded-2xl p-4 mb-6 relative overflow-hidden shadow-lg">
+                    <div class="absolute left-0 top-0 bottom-0 w-1 ${colors.bg}"></div>
+                    
+                    <div class="flex justify-between items-end mb-4 border-b ${colors.border} pb-2">
+                        <h3 class="font-bold text-lg text-slate-200">${block.type}</h3>
+                        <div class="text-xs text-slate-400 text-right">
+                            <span class="block text-slate-300 font-semibold">${block.rounds}</span>
+                            <span>⏱ ${block.rest}</span>
+                        </div>
+                    </div>
+                `;
+
+                block.exercises.forEach((ex, eIndex) => {
+                    const isDone = ex.done ? 'is-done' : '';
+                    const isChecked = ex.done ? 'checked' : '';
+                    
+                    html += `
+                    <div class="flex items-center justify-between py-3 px-2 -mx-2 exercise-row ${isDone}" id="row-${ex.id}">
+                        <div class="flex-1 pr-3 overflow-hidden">
+                            <div class="flex items-center justify-between gap-2 mb-2">
+                                <input type="text" class="w-full bg-transparent font-semibold text-slate-100 placeholder-slate-600 focus:outline-none focus:border-b focus:border-slate-500 transition-colors leading-tight truncate" 
+                                    value="${ex.name}" placeholder="Nom de l'exercice..." 
+                                    onchange="updateValue('${dayKey}', ${bIndex}, ${eIndex}, 'name', this.value)">
+                                <button onclick="deleteExercise('${dayKey}', ${bIndex}, ${eIndex})" class="text-slate-500 hover:text-red-400 p-1 transition-colors active:scale-90 flex-shrink-0" title="Supprimer l'exercice">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                            <div class="flex gap-3">
+                                <div class="flex items-center bg-black/30 rounded-lg p-1 border border-white/5 focus-within:border-white/20 transition-all">
+                                    <input type="text" class="w-16 bg-transparent text-sm text-slate-300 text-center focus:outline-none" 
+                                        value="${ex.reps}" placeholder="Reps" 
+                                        onchange="updateValue('${dayKey}', ${bIndex}, ${eIndex}, 'reps', this.value)">
+                                </div>
+                                <div class="flex items-center bg-black/30 rounded-lg p-1 border border-white/5 focus-within:border-${day.theme}-500/50 transition-all">
+                                    <input type="text" class="w-16 bg-transparent text-sm font-bold text-${day.theme}-400 text-center focus:outline-none" 
+                                        value="${ex.weight}" placeholder="Poids" 
+                                        onchange="updateValue('${dayKey}', ${bIndex}, ${eIndex}, 'weight', this.value)">
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <div class="pl-2 flex-shrink-0">
+                            <input type="checkbox" class="done-checkbox shadow-sm" ${isChecked} 
+                                onchange="toggleDone('${dayKey}', ${bIndex}, ${eIndex}, this.checked)">
+                        </div>
+                    </div>
+                    `;
+                });
+
+                html += `
+                    <button onclick="addExercise('${dayKey}', ${bIndex})" class="w-full mt-4 py-3 rounded-xl border-2 border-dashed border-slate-600/40 text-slate-400 flex items-center justify-center gap-2 text-sm font-semibold hover:bg-slate-700/50 hover:text-slate-200 hover:border-slate-500 transition-all active:scale-95">
+                        <i data-lucide="plus" class="w-5 h-5"></i> Ajouter un exercice
+                    </button>
+                </div>`;
+            });
+
+            container.innerHTML = html;
+            lucide.createIcons();
+            updateProgress();
+        }
+
+        // --- 5. LOGIQUE D'INTERACTION ---
+        function switchDay(day) {
+            renderDay(day);
+        }
+
+        function updateValue(dayKey, bIndex, eIndex, field, value) {
+            programData[dayKey].blocks[bIndex].exercises[eIndex][field] = value;
+            saveData();
+        }
+
+        function addExercise(dayKey, bIndex) {
+            const newId = 'ex_' + Date.now(); // ID unique basé sur le timestamp
+            programData[dayKey].blocks[bIndex].exercises.push({
+                id: newId,
+                name: '',
+                reps: '',
+                weight: '',
+                done: false
+            });
+            saveData();
+            renderDay(dayKey);
+            
+            // Auto-focus sur le nom du nouvel exercice
+            setTimeout(() => {
+                const inputs = document.querySelectorAll(`#row-${newId} input[type="text"]`);
+                if(inputs.length > 0) inputs[0].focus();
+            }, 50);
+        }
+
+        function deleteExercise(dayKey, bIndex, eIndex) {
+            if(confirm("Veux-tu vraiment supprimer cet exercice ?")) {
+                programData[dayKey].blocks[bIndex].exercises.splice(eIndex, 1);
+                saveData();
+                renderDay(dayKey);
+            }
+        }
+
+        function toggleDone(dayKey, bIndex, eIndex, isChecked) {
+            const ex = programData[dayKey].blocks[bIndex].exercises[eIndex];
+            ex.done = isChecked;
+            
+            const row = document.getElementById(`row-${ex.id}`);
+            if (isChecked) {
+                row.classList.add('is-done');
+                // Effet visuel dopaminergique (contraction et surbrillance douce)
+                row.style.transform = "scale(0.96)";
+                row.style.backgroundColor = "rgba(255,255,255,0.05)";
+                setTimeout(() => {
+                    row.style.transform = "scale(1)";
+                }, 200);
+            } else {
+                row.classList.remove('is-done');
+                row.style.backgroundColor = "transparent";
+            }
+
+            saveData();
+            updateProgress();
+        }
+
+        function updateProgress() {
+            const day = programData[currentDay];
+            let total = 0;
+            let done = 0;
+
+            day.blocks.forEach(b => {
+                b.exercises.forEach(ex => {
+                    total++;
+                    if (ex.done) done++;
+                });
+            });
+
+            const percentage = total === 0 ? 0 : Math.round((done / total) * 100);
+            
+            document.getElementById('progress-bar').style.width = percentage + '%';
+            document.getElementById('progress-text').innerText = percentage + '%';
+
+            // Gestion du bouton Valider la séance (Affichage à 100%)
+            const container = document.getElementById('workout-container');
+            let finishBtn = document.getElementById('finish-workout-btn');
+
+            if (percentage === 100 && done > 0) {
+                if (!finishBtn) {
+                    const btnHtml = `
+                        <button id="finish-workout-btn" onclick="finishWorkout()" class="w-full mt-6 mb-8 py-4 bg-green-500 hover:bg-green-400 text-white rounded-2xl font-extrabold text-lg shadow-[0_0_20px_rgba(34,197,94,0.4)] transition-all transform hover:scale-[1.02] active:scale-95 flex justify-center items-center gap-2">
+                            <i data-lucide="check-circle" class="w-6 h-6"></i> VALIDER LA SÉANCE
+                        </button>
+                    `;
+                    container.insertAdjacentHTML('beforeend', btnHtml);
+                    lucide.createIcons();
+                }
+            } else {
+                if (finishBtn) finishBtn.remove();
+            }
+        }
+
+        function resetCurrentDay() {
+            if(confirm("Veux-tu réinitialiser toutes les cases cochées de cette séance ?")) {
+                programData[currentDay].blocks.forEach(b => {
+                    b.exercises.forEach(ex => ex.done = false);
+                });
+                saveData();
+                renderDay(currentDay);
+            }
+        }
+
+        function triggerConfetti() {
+            const count = 200;
+            const defaults = { origin: { y: 0.7 } };
+
+            function fire(particleRatio, opts) {
+                confetti(Object.assign({}, defaults, opts, {
+                    particleCount: Math.floor(count * particleRatio)
+                }));
+            }
+
+            fire(0.25, { spread: 26, startVelocity: 55 });
+            fire(0.2, { spread: 60 });
+            fire(0.35, { spread: 100, decay: 0.91, scalar: 0.8 });
+            fire(0.1, { spread: 120, startVelocity: 25, decay: 0.92, scalar: 1.2 });
+            fire(0.1, { spread: 120, startVelocity: 45 });
+        }
+
+        // --- 6. NOUVELLES FONCTIONS HISTORIQUE ---
+        function finishWorkout() {
+            const day = programData[currentDay];
+            
+            // Créer l'entrée d'historique
+            const entry = {
+                id: Date.now(),
+                date: new Date().toISOString(),
+                dayId: currentDay,
+                dayTitle: day.title,
+                theme: day.theme
+            };
+            
+            workoutHistory.unshift(entry); // Ajouter au début pour l'avoir en haut
+            
+            // Réinitialiser les cases à cocher de la séance
+            day.blocks.forEach(b => {
+                b.exercises.forEach(ex => ex.done = false);
+            });
+            
+            saveData();
+            
+            // Double dose de dopamine !
+            triggerConfetti();
+            setTimeout(triggerConfetti, 500);
+            
+            // Rediriger vers l'historique après un court délai
+            setTimeout(() => {
+                showHistory();
+            }, 1200);
+        }
+
+        function showHistory() {
+            // Désactiver visuellement les onglets du haut
+            document.querySelectorAll('.tab-btn').forEach(btn => {
+                btn.className = 'flex-1 py-2 rounded-lg text-sm font-semibold transition-all duration-200 tab-btn text-slate-400';
+            });
+            
+            // Changer le style global pour la page Stats
+            document.body.className = 'pb-24 theme-green';
+            document.getElementById('progress-bar').className = 'h-full bg-green-500 rounded-full transition-all duration-500 ease-out shadow-[0_0_15px_rgba(34,197,94,0.5)]';
+            document.getElementById('progress-bar').style.width = '100%';
+            document.getElementById('progress-text').innerText = 'Statistiques';
+
+            const container = document.getElementById('workout-container');
+            const totalWorkouts = workoutHistory.length;
+            
+            let html = `
+                <div class="mb-6 flex justify-between items-center">
+                    <h2 class="text-2xl font-bold text-green-400 tracking-wide flex items-center gap-2">
+                        <i data-lucide="award"></i> Tes Succès
+                    </h2>
+                    <button onclick="renderDay('A')" class="text-slate-400 hover:text-white transition-colors flex items-center gap-1 text-sm bg-slate-800 py-1 px-3 rounded-full">
+                        <i data-lucide="arrow-left" class="w-4 h-4"></i> Retour
+                    </button>
+                </div>
+                
+                <!-- Stats globales -->
+                <div class="grid grid-cols-2 gap-4 mb-8">
+                    <div class="glass-card rounded-2xl p-4 flex flex-col items-center justify-center border-t-2 border-t-green-500 shadow-lg">
+                        <div class="text-4xl font-black text-white mb-1">${totalWorkouts}</div>
+                        <div class="text-xs text-slate-400 uppercase font-bold tracking-wider text-center">Séances<br>Validées</div>
+                    </div>
+                    <div class="glass-card rounded-2xl p-4 flex flex-col items-center justify-center border-t-2 border-t-orange-500 shadow-lg">
+                        <div class="text-4xl font-black text-white mb-1">🔥</div>
+                        <div class="text-xs text-slate-400 uppercase font-bold tracking-wider text-center">Keep<br>Going</div>
+                    </div>
+                </div>
+                
+                <h3 class="font-bold text-lg text-slate-200 mb-4 flex items-center gap-2">
+                    <i data-lucide="history" class="w-5 h-5 text-slate-400"></i> Historique récent
+                </h3>
+            `;
+
+            if (totalWorkouts === 0) {
+                html += `
+                    <div class="text-center py-10 glass-card rounded-2xl border-dashed border-2 border-slate-700">
+                        <i data-lucide="calendar" class="w-12 h-12 text-slate-600 mx-auto mb-3"></i>
+                        <p class="text-slate-400 font-semibold">Aucune séance terminée pour le moment.</p>
+                        <p class="text-sm text-slate-500 mt-1">Coche 100% d'une séance pour la valider !</p>
+                    </div>
+                `;
+            } else {
+                html += `<div class="space-y-3">`;
+                workoutHistory.forEach(entry => {
+                    const dateObj = new Date(entry.date);
+                    const dateStr = dateObj.toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+                    const timeStr = dateObj.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+                    
+                    let iconColor = 'text-slate-400';
+                    if (entry.theme === 'red') iconColor = 'text-red-500';
+                    if (entry.theme === 'blue') iconColor = 'text-blue-500';
+                    if (entry.theme === 'purple') iconColor = 'text-purple-500';
+
+                    html += `
+                        <div class="glass-card rounded-xl p-4 flex justify-between items-center transform hover:scale-[1.01] transition-transform">
+                            <div class="flex items-center gap-3">
+                                <div class="bg-slate-800 p-2 rounded-full">
+                                    <i data-lucide="check-circle-2" class="${iconColor} w-5 h-5"></i>
+                                </div>
+                                <div>
+                                    <div class="font-bold text-slate-200">${entry.dayTitle.split('—')[0]}</div>
+                                    <div class="text-xs text-slate-400 capitalize">${dateStr} à ${timeStr}</div>
+                                </div>
+                            </div>
+                        </div>
+                    `;
+                });
+                html += `</div>`;
+            }
+
+            container.innerHTML = html;
+            lucide.createIcons();
+            
+            // Masquer le bouton de reset flottant sur cette vue
+            const resetBtn = document.querySelector('.fixed.bottom-6.right-6');
+            if(resetBtn) resetBtn.style.display = 'none';
+        }
+
+        window.onload = () => {
+            loadData();
+            renderDay('A');
+        };
+    </script>
+</body>
+</html>
