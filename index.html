@@ -12,7 +12,7 @@
     <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
     <script src="https://unpkg.com/lucide@latest"></script>
 
-    <!-- Intégration de Firebase (Version Compat pour navigateur) -->
+    <!-- SDK Firebase Compatibilité -->
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
     <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-database-compat.js"></script>
 
@@ -149,29 +149,30 @@
         const firebaseConfig = {
             apiKey: "AIzaSyDNezN4NVNdJe9gDgyCTGqzbLEHqaqzXYM",
             authDomain: "workout-efe6d.firebaseapp.com",
+            databaseURL: "https://workout-efe6d-default-rtdb.europe-west1.firebasedatabase.app", // Spécifié pour l'infrastructure Europe
             projectId: "workout-efe6d",
             storageBucket: "workout-efe6d.firebasestorage.app",
             messagingSenderId: "653558224828",
             appId: "1:653558224828:web:f86333b883ec73198a7db9"
         };
 
-        // Initialisation de Firebase avec gestion des erreurs hors-ligne
+        // Initialisation de l'instance Firebase
         let db = null;
         try {
             firebase.initializeApp(firebaseConfig);
             db = firebase.database();
         } catch (error) {
-            console.warn("Firebase n'a pas pu s'initialiser. Mode hors-ligne activé.", error);
+            console.warn("Échec de connexion au serveur Firebase. Mode hors-ligne par défaut.", error);
         }
 
-        // Gestion de l'identifiant unique d'utilisateur
+        // Identifiant local d'appareil
         let userId = localStorage.getItem('workout_userid');
         if (!userId) {
             userId = 'user_' + Math.random().toString(36).substring(2, 11);
             localStorage.setItem('workout_userid', userId);
         }
 
-        // --- DONNÉES DU PROGRAMME PAR DÉFAUT ---
+        // --- DONNÉES DU PROGRAMME ---
         const defaultProgram = {
             'A': {
                 id: 'A', theme: 'red', title: 'JOUR A — SUPERSETS (Horizontal / Vertical)',
@@ -257,9 +258,9 @@
         let programData = {};
         let workoutHistory = [];
 
-        // --- GESTION ET SYNCHRONISATION DES DONNÉES ---
+        // --- SYNCHRONISATION ET PERSISTANCE ---
         function loadData() {
-            // Étape 1 : Chargement local immédiat
+            // Lecture locale immédiate
             const saved = localStorage.getItem('workoutPPL');
             if (saved) {
                 programData = JSON.parse(saved);
@@ -274,7 +275,7 @@
 
             renderDay(currentDay);
 
-            // Étape 2 : Chargement depuis Firebase pour synchroniser les données les plus récentes
+            // Mise à jour depuis l'instance cloud Firebase
             if (db) {
                 db.ref('users/' + userId).once('value').then((snapshot) => {
                     const cloudData = snapshot.val();
@@ -282,35 +283,32 @@
                         if (cloudData.programData) programData = cloudData.programData;
                         if (cloudData.workoutHistory) workoutHistory = cloudData.workoutHistory;
                         
-                        // Sauvegarde de secours en local
                         localStorage.setItem('workoutPPL', JSON.stringify(programData));
                         localStorage.setItem('workoutHistory', JSON.stringify(workoutHistory));
                         
                         renderDay(currentDay);
                     }
                 }).catch((error) => {
-                    console.log("Données chargées en local. Erreur de liaison cloud : ", error);
+                    console.log("Lecture cloud indisponible. Utilisation de la mémoire cache.", error);
                 });
             }
         }
 
         function saveData() {
-            // Sauvegarde locale
             localStorage.setItem('workoutPPL', JSON.stringify(programData));
             localStorage.setItem('workoutHistory', JSON.stringify(workoutHistory));
             
-            // Sauvegarde distante
             if (db) {
                 db.ref('users/' + userId).set({
                     programData: programData,
                     workoutHistory: workoutHistory
                 }).catch((error) => {
-                    console.error("Échec de la synchronisation cloud :", error);
+                    console.error("Échec de synchronisation en ligne :", error);
                 });
             }
         }
 
-        // --- FONCTION DE TÉLÉCHARGEMENT ---
+        // --- EXPORTATION ---
         function downloadHTML() {
             const htmlContent = "<!DOCTYPE html>\n" + document.documentElement.outerHTML;
             const blob = new Blob([htmlContent], { type: 'text/html' });
@@ -324,7 +322,7 @@
             URL.revokeObjectURL(url);
         }
 
-        // --- RENDU DE L'INTERFACE ---
+        // --- COMPOSANTS INTERFACE ---
         function getThemeColors(theme) {
             if (theme === 'red') return { bg: 'bg-red-500', text: 'text-red-500', border: 'border-red-500/30', glow: 'shadow-[0_0_15px_rgba(239,68,68,0.5)]' };
             if (theme === 'blue') return { bg: 'bg-blue-500', text: 'text-blue-500', border: 'border-blue-500/30', glow: 'shadow-[0_0_15px_rgba(59,130,246,0.5)]' };
@@ -345,7 +343,9 @@
             document.body.className = `pb-24 theme-${day.theme}`;
 
             const progressBar = document.getElementById('progress-bar');
-            progressBar.className = `h-full rounded-full transition-all duration-500 ease-out ${colors.bg} ${colors.glow}`;
+            if (progressBar) {
+                progressBar.className = `h-full rounded-full transition-all duration-500 ease-out ${colors.bg} ${colors.glow}`;
+            }
 
             document.querySelectorAll('.tab-btn').forEach(btn => {
                 btn.className = `flex-1 py-2 rounded-lg text-sm font-semibold transition-all duration-200 tab-btn text-slate-400`;
@@ -423,7 +423,7 @@
             updateProgress();
         }
 
-        // --- LOGIQUE D'INTERACTION ---
+        // --- ACTIONS SÉANCES ---
         function switchDay(day) {
             renderDay(day);
         }
@@ -572,7 +572,7 @@
             }, 1200);
         }
 
-        // --- FONCTIONS DE SYNCHRONISATIONS MULTI-APPAREILS ---
+        // --- OUTILS DE SYNCHRONISATION ---
         function copySyncKey() {
             const keyInput = document.getElementById('sync-key-input');
             if (keyInput) {
@@ -593,7 +593,7 @@
                 return;
             }
 
-            if (confirm("Attention : importer cette clé écrasera vos séances locales pour se lier à ce nouveau compte. Confirmer ?")) {
+            if (confirm("Importer cette clé écrasera vos séances locales actuelles. Confirmer la liaison ?")) {
                 if (db) {
                     db.ref('users/' + newKey).once('value').then((snapshot) => {
                         const cloudData = snapshot.val();
@@ -607,30 +607,35 @@
                             localStorage.setItem('workoutPPL', JSON.stringify(programData));
                             localStorage.setItem('workoutHistory', JSON.stringify(workoutHistory));
                             
-                            alert("Synchronisation réussie ! Vos données ont été importées.");
+                            alert("Synchronisation effectuée.");
                             showHistory();
                         } else {
-                            alert("Clé introuvable dans la base de données.");
+                            alert("Clé introuvable dans la base de données cloud.");
                         }
                     }).catch((error) => {
-                        alert("Erreur lors de l'accès au serveur : " + error.message);
+                        alert("Erreur d'importation : " + error.message);
                     });
                 } else {
-                    alert("La base de données n'est pas disponible.");
+                    alert("Base de données injoignable.");
                 }
             }
         }
 
-        // --- AFFICHAGE DE L'HISTORIQUE ET DES STATS ---
+        // --- AFFICHAGE HISTORIQUE ET STATISTIQUES ---
         function showHistory() {
             document.querySelectorAll('.tab-btn').forEach(btn => {
                 btn.className = 'flex-1 py-2 rounded-lg text-sm font-semibold transition-all duration-200 tab-btn text-slate-400';
             });
             
             document.body.className = 'pb-24 theme-green';
-            document.getElementById('progress-bar').className = 'h-full bg-green-500 rounded-full transition-all duration-500 ease-out shadow-[0_0_15px_rgba(34,197,94,0.5)]';
-            document.getElementById('progress-bar').style.width = '100%';
-            document.getElementById('progress-text').innerText = 'Statistiques';
+            
+            const pBar = document.getElementById('progress-bar');
+            const pText = document.getElementById('progress-text');
+            if (pBar) {
+                pBar.className = 'h-full bg-green-500 rounded-full transition-all duration-500 ease-out shadow-[0_0_15px_rgba(34,197,94,0.5)]';
+                pBar.style.width = '100%';
+            }
+            if (pText) pText.innerText = 'Statistiques';
 
             const container = document.getElementById('workout-container');
             const totalWorkouts = workoutHistory.length;
@@ -645,12 +650,12 @@
                     </button>
                 </div>
                 
-                <!-- Section Synchronisation -->
+                <!-- Bloc Synchronisation Multi-Appareils -->
                 <div class="glass-card rounded-2xl p-4 mb-6 border border-slate-700">
                     <h4 class="font-bold text-slate-200 mb-2 flex items-center gap-2 text-sm">
                         <i data-lucide="cloud" class="text-blue-400 w-4 h-4"></i> Synchronisation Cloud
                     </h4>
-                    <p class="text-xs text-slate-400 mb-3">Utilisez cette clé unique pour synchroniser ou récupérer votre progression sur vos autres appareils (Mobile, PC, etc.) :</p>
+                    <p class="text-xs text-slate-400 mb-3">Utilisez cette clé unique pour synchroniser votre progression sur vos autres appareils (Mobile, PC, etc.) :</p>
                     
                     <div class="flex gap-2 mb-3">
                         <input type="text" id="sync-key-input" class="bg-black/30 text-xs text-slate-300 p-2 rounded-lg border border-slate-700 flex-1 font-mono focus:outline-none" readonly value="${userId}">
@@ -692,7 +697,7 @@
                     <div class="text-center py-10 glass-card rounded-2xl border-dashed border-2 border-slate-700">
                         <i data-lucide="calendar" class="w-12 h-12 text-slate-600 mx-auto mb-3"></i>
                         <p class="text-slate-400 font-semibold">Aucune séance terminée pour le moment.</p>
-                        <p class="text-sm text-slate-500 mt-1">Coche 100% d'une séance pour la valider !</p>
+                        <p class="text-sm text-slate-500 mt-1">Cochez toutes les cases d'une séance pour l'archiver.</p>
                     </div>
                 `;
             } else {
